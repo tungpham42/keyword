@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import {
   Layout,
   Typography,
@@ -16,6 +16,8 @@ import axios from "axios";
 import ReactMarkdown from "react-markdown";
 import rehypeRaw from "rehype-raw";
 import remarkGfm from "remark-gfm";
+import html2canvas from "html2canvas";
+import jsPDF from "jspdf";
 import "./App.css";
 
 const { Header, Content, Footer } = Layout;
@@ -28,6 +30,10 @@ const App: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
+  const [isDownloading, setIsDownloading] = useState(false);
+
+  // Reference for the PDF export container
+  const resultRef = useRef<HTMLDivElement>(null);
 
   const toggleTheme = (checked: boolean) => {
     setIsDarkMode(checked);
@@ -59,6 +65,53 @@ const App: React.FC = () => {
       console.error(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDownloadPDF = async () => {
+    if (!resultRef.current) return;
+
+    setIsDownloading(true);
+    try {
+      const canvas = await html2canvas(resultRef.current, {
+        scale: 2, // Enhances clarity for text
+        useCORS: true,
+        backgroundColor: isDarkMode ? "#1f1f1f" : "#ffffff",
+      });
+
+      const imgData = canvas.toDataURL("image/png");
+      const pdf = new jsPDF("p", "mm", "a4");
+
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+      const imgWidth = pdfWidth;
+      const imgHeight = (canvas.height * pdfWidth) / canvas.width;
+
+      let heightLeft = imgHeight;
+      let position = 0;
+
+      // Add first page
+      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
+      heightLeft -= pdfHeight;
+
+      // Add subsequent pages if the content is long
+      while (heightLeft >= 0) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
+        heightLeft -= pdfHeight;
+      }
+
+      const safeFilename = prompt
+        .trim()
+        .replace(/[^a-z0-9]/gi, "-")
+        .toLowerCase();
+      pdf.save(`keywords-${safeFilename || "plan"}.pdf`);
+    } catch (err) {
+      console.error("PDF Generation Error:", err);
+      setError("Failed to generate PDF. Please try again.");
+    } finally {
+      setIsDownloading(false);
     }
   };
 
@@ -263,11 +316,41 @@ const App: React.FC = () => {
                 borderRadius: "24px",
                 padding: "24px",
               }}
+              // Added Header to the card for the Export Button
+              title={
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    alignItems: "center",
+                  }}
+                >
+                  <Button
+                    type="default"
+                    onClick={handleDownloadPDF}
+                    loading={isDownloading}
+                    style={{
+                      borderRadius: "8px",
+                      fontWeight: 600,
+                      borderColor: isDarkMode ? "#334155" : "#cbd5e1",
+                    }}
+                  >
+                    {!isDownloading && (
+                      <span style={{ marginRight: "6px" }}>📄</span>
+                    )}
+                    Export to PDF
+                  </Button>
+                </div>
+              }
             >
               <div
+                ref={resultRef}
                 style={{
                   fontSize: "16px",
                   lineHeight: "1.8",
+                  padding: "20px", // Added padding so the PDF content doesn't hug the edges tightly
+                  backgroundColor: isDarkMode ? "#1f1f1f" : "#ffffff", // Ensures PDF picks up the right background
+                  borderRadius: "12px",
                 }}
                 className="markdown-body"
               >
